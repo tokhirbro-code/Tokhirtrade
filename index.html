@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tokhirtrade — Jonli Chart</title>
+  <script src="https://cdn.jsdelivr.net/npm/klinecharts@9.8.12/dist/klinecharts.min.js"></script>
+  <style>
+    body { margin: 0; background-color: #151924; font-family: sans-serif; overflow: hidden; }
+    #toolbar {
+      height: 44px;
+      background: #1e222d;
+      display: flex;
+      align-items: center;
+      padding: 0 10px;
+      gap: 6px;
+      border-bottom: 1px solid #2a2e39;
+    }
+    button {
+      background: #2a2e39;
+      color: #d1d4dc;
+      border: none;
+      padding: 6px 10px;
+      border-radius: 4px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    button.active { background: #2962ff; color: #fff; font-weight: bold; }
+    #status { margin-left: auto; font-size: 12px; color: #787b86; }
+    #chart { width: 100vw; height: calc(100vh - 44px); }
+  </style>
+</head>
+<body>
+  <div id="toolbar">
+    <button id="btn-BTC-USDT" class="active" onclick="changeSymbol('BTC-USDT')">BTC/USDT</button>
+    <button id="btn-XAUT-USDT" onclick="changeSymbol('XAUT-USDT')">XAU/USD</button>
+    <span style="color:#434651">|</span>
+    <button id="tf-1m" class="active" onclick="changeInterval('1m')">1m</button>
+    <button id="tf-5m" onclick="changeInterval('5m')">5m</button>
+    <button id="tf-15m" onclick="changeInterval('15m')">15m</button>
+    <button id="tf-1H" onclick="changeInterval('1H')">1h</button>
+    <span id="status">Yuklanmoqda...</span>
+  </div>
+  <div id="chart"></div>
+
+  <script>
+    const chart = klinecharts.init('chart');
+    chart.createIndicator('MA', false, { id: 'candle_pane' });
+
+    let currentSymbol = 'BTC-USDT';
+    let currentInterval = '1m';
+    let ws = null;
+    let pingTimer = null;
+
+    function loadChart(symbol, interval) {
+      const statusEl = document.getElementById('status');
+      statusEl.textContent = 'Yuklanmoqda...';
+      statusEl.style.color = '#787b86';
+
+      if (ws) { ws.close(); }
+      if (pingTimer) { clearInterval(pingTimer); }
+
+      // 1. OKX'dan oxirgi 200 ta tarixiy shamchani olish
+      fetch(`https://www.okx.com/api/v5/market/candles?instId=${symbol}&bar=${interval}&limit=200`)
+        .then(res => res.json())
+        .then(res => {
+          const candles = res.data.reverse().map(d => ({
+            timestamp: parseInt(d[0]),
+            open: parseFloat(d[1]),
+            high: parseFloat(d[2]),
+            low: parseFloat(d[3]),
+            close: parseFloat(d[4]),
+            volume: parseFloat(d[5])
+          }));
+          chart.applyNewData(candles);
+
+          // 2. OKX jonli WebSocket oqimini ulash
+          ws = new WebSocket('wss://ws.okx.com/ws/v5/business');
+
+          ws.onopen = () => {
+            statusEl.textContent = '● Jonli';
+            statusEl.style.color = '#089981';
+            ws.send(JSON.stringify({
+              op: 'subscribe',
+              args: [{ channel: 'candle' + interval, instId: symbol }]
+            }));
+            pingTimer = setInterval(() => {
+              if (ws.readyState === WebSocket.OPEN) ws.send('ping');
+            }, 25000);
+          };
+
+          ws.onmessage = (event) => {
+            if (event.data === 'pong') return;
+            const msg = JSON.parse(event.data);
+            if (msg.data && msg.data.length > 0) {
+              const k = msg.data[0];
+              chart.updateData({
+                timestamp: parseInt(k[0]),
+                open: parseFloat(k[1]),
+                high: parseFloat(k[2]),
+                low: parseFloat(k[3]),
+                close: parseFloat(k[4]),
+                volume: parseFloat(k[5])
+              });
+            }
+          };
+
+          ws.onerror = () => {
+            statusEl.textContent = 'Xatolik';
+            statusEl.style.color = '#f23645';
+          };
+        })
+        .catch(() => {
+          statusEl.textContent = 'Ulanmadi';
+          statusEl.style.color = '#f23645';
+        });
+    }
+
+    function changeSymbol(symbol) {
+      currentSymbol = symbol;
+      document.getElementById('btn-BTC-USDT').classList.toggle('active', symbol === 'BTC-USDT');
+      document.getElementById('btn-XAUT-USDT').classList.toggle('active', symbol === 'XAUT-USDT');
+      loadChart(currentSymbol, currentInterval);
+    }
+
+    function changeInterval(interval) {
+      currentInterval = interval;
+      ['1m', '5m', '15m', '1H'].forEach(tf => {
+        document.getElementById('tf-' + tf).classList.toggle('active', tf === interval);
+      });
+      loadChart(currentSymbol, currentInterval);
+    }
+
+    loadChart(currentSymbol, currentInterval);
+  </script>
+</body>
+</html>

@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Mening Shaxsiy Chartim</title>
+  <script src="https://cdn.jsdelivr.net/npm/klinecharts@9.8.12/dist/klinecharts.min.js"></script>
+  <style>
+    body { margin: 0; background-color: #151924; }
+    #chart { width: 100vw; height: 100vh; }
+  </style>
+</head>
+<body>
+  <div id="chart"></div>
+
+  <script>
+    const chart = klinecharts.init('chart');
+    chart.createIndicator('MA', false, { id: 'candle_pane' });
+
+    chart.applyNewData([
+      { timestamp: 1700000000000, open: 95000, high: 95500, low: 94800, close: 95300, volume: 120 },
+      { timestamp: 1700000060000, open: 95300, high: 95800, low: 95200, close: 95700, volume: 180 },
+      { timestamp: 1700000120000, open: 95700, high: 95900, low: 95100, close: 95200, volume: 150 }
+    ]);
+  </script>
+</body>
+</html>

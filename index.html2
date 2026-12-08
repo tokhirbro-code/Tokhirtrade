@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Tokhirtrade — Jonli Chart</title>
+  <script src="https://cdn.jsdelivr.net/npm/klinecharts@9.8.12/dist/klinecharts.min.js"></script>
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; background-color: #151924; font-family: sans-serif; overflow: hidden; }
+    #toolbar {
+      height: 44px;
+      background: #1e222d;
+      display: flex;
+      align-items: center;
+      padding: 0 8px;
+      gap: 5px;
+      border-bottom: 1px solid #2a2e39;
+      box-sizing: border-box;
+    }
+    button {
+      background: #2a2e39;
+      color: #d1d4dc;
+      border: none;
+      padding: 6px 9px;
+      border-radius: 4px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    button.active { background: #2962ff; color: #fff; font-weight: bold; }
+    #status { margin-left: auto; font-size: 11px; color: #787b86; }
+    #chart { width: 100%; height: 500px; }
+  </style>
+</head>
+<body>
+  <div id="toolbar">
+    <button id="btn-BTCUSDT" class="active" onclick="changeSymbol('BTCUSDT')">BTC/USDT</button>
+    <button id="btn-XAUTUSDT" onclick="changeSymbol('XAUTUSDT')">XAU/USD</button>
+    <span style="color:#434651">|</span>
+    <button id="tf-1" class="active" onclick="changeInterval('1')">1m</button>
+    <button id="tf-5" onclick="changeInterval('5')">5m</button>
+    <button id="tf-15" class="active-off" onclick="changeInterval('15')">15m</button>
+    <button id="tf-60" class="active-off" onclick="changeInterval('60')">1h</button>
+    <span id="status">Yuklanmoqda...</span>
+  </div>
+  <div id="chart"></div>
+
+  <script>
+    const chartEl = document.getElementById('chart');
+    function fixSize() {
+      chartEl.style.height = (window.innerHeight - 44) + 'px';
+    }
+    fixSize();
+
+    const chart = klinecharts.init('chart');
+    chart.createIndicator('MA', false, { id: 'candle_pane' });
+    window.addEventListener('resize', () => { fixSize(); chart.resize(); });
+
+    let currentSymbol = 'BTCUSDT';
+    let currentInterval = '1';
+    let ws = null;
+    let pingTimer = null;
+
+    function loadChart(symbol, interval) {
+      const statusEl = document.getElementById('status');
+      statusEl.textContent = 'Yuklanmoqda...';
+      statusEl.style.color = '#787b86';
+
+      if (ws) { ws.close(); }
+      if (pingTimer) { clearInterval(pingTimer); }
+
+      // 1. Bybit'dan oxirgi 200 ta tarixiy shamchani yuklash
+      fetch(`https://api.bybit.com/v5/market/kline?category=linear&symbol=${symbol}&interval=${interval}&limit=200`)
+        .then(res => res.json())
+        .then(res => {
+          if (!res.result || !res.result.list || res.result.list.length === 0) {
+            statusEl.textContent = 'Maʼlumot yoʻq';
+            statusEl.style.color = '#f23645';
+            return;
+          }
+
+          const candles = res.result.list.reverse().map(d => ({
+            timestamp: parseInt(d[0]),
+            open: parseFloat(d[1]),
+            high: parseFloat(d[2]),
+            low: parseFloat(d[3]),
+            close: parseFloat(d[4]),
+            volume: parseFloat(d[5])
+          }));
+          chart.applyNewData(candles);
+
+          // 2. Bybit jonli WebSocket oqimini ulash
+          ws = new WebSocket('wss://stream.bybit.com/v5/public/linear');
+
+          ws.onopen = () => {
+            statusEl.textContent = '● Jonli';
+            statusEl.style.color = '#089981';
+            ws.send(JSON.stringify({
+              op: 'subscribe',
+              args: [`kline.${interval}.${symbol}`]
+            }));
+            pingTimer = setInterval(() => {
+              if (ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({ op: 'ping' }));
+              }
+            }, 20000);
+          };
+
+          ws.onmessage = (event) => {
+            const msg = JSON.parse(event.data);
+            if (msg.data && msg.data.length > 0) {
+              const k = msg.data[0];
+              chart.updateData({
+                timestamp: parseInt(k.start),
+                open: parseFloat(k.open),
+                high: parseFloat(k.high),
+                low: parseFloat(k.low),
+                close: parseFloat(k.close),
+                volume: parseFloat(k.volume)
+              });
+            }
+          };
+
+          ws.onerror = () => {
+            statusEl.textContent = 'WS xato';
+            statusEl.style.color = '#f23645';
+          };
+        })
+        .catch(err => {
+          statusEl.textContent = 'Tarmoq xatosi';
+          statusEl.style.color = '#f23645';
+        });
+    }
+
+    function changeSymbol(symbol) {
+      currentSymbol = symbol;
+      document.getElementById('btn-BTCUSDT').classList.toggle('active', symbol === 'BTCUSDT');
+      document.getElementById('btn-XAUTUSDT').classList.toggle('active', symbol === 'XAUTUSDT');
+      loadChart(currentSymbol, currentInterval);
+    }
+
+    function changeInterval(interval) {
+      currentInterval = interval;
+      ['1', '5', '15', '60'].forEach(tf => {
+        document.getElementById('tf-' + tf).classList.toggle('active', tf === interval);
+      });
+      loadChart(currentSymbol, currentInterval);
+    }
+
+    loadChart(currentSymbol, currentInterval);
+  </script>
+</body>
+</html>
